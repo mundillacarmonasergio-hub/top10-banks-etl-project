@@ -1,0 +1,16 @@
+# Archivos generados por el script (se recrean en cada ejecución)
+Largest_banks_data.csv
+Banks.db
+code_log.txt
+exchange_rate.csv
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+
+# Editor
+.vscode/
+.idea/
