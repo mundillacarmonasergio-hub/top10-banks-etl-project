@@ -1,6 +1,6 @@
 # Banks ETL — Top 10 bancos del mundo por capitalización de mercado
 
-Script de ETL en Python que extrae la tabla de los 10 bancos más grandes del mundo por capitalización de mercado (USD) desde una página archivada de Wikipedia, convierte los valores a GBP, EUR e INR usando un CSV de tasas de cambio, y carga el resultado a un CSV y a una base de datos SQLite. Pensado para ejecutarse cada trimestre y regenerar el reporte.
+Script de ETL en Python que extrae la tabla de los 10 bancos más grandes del mundo por capitalización de mercado (USD) desde una página archivada de Wikipedia, convierte los valores a GBP, EUR e INR usando un CSV de tasas de cambio, y carga el resultado a un CSV y a una base de datos SQLite. Ejercicio de IBM Skills Network adaptado como proyecto de fundamentos ETL. Usa una fuente histórica, no cotizaciones actuales.
 
 ## Qué hace
 
@@ -25,7 +25,7 @@ pip install -r requirements.txt
 python banks_project.py
 ```
 
-El script descarga `exchange_rate.csv` (o usa el path indicado en `EXCHANGE_RATE_CSV`) y genera automáticamente:
+El script descarga las tasas de cambio (o usa el path local indicado en la variable de entorno `EXCHANGE_RATE_CSV`) y genera automáticamente:
 
 - `Largest_banks_data.csv`
 - `Banks.db`
@@ -56,7 +56,7 @@ Estos tres archivos están en `.gitignore` porque se regeneran en cada ejecució
 
 ## Notas
 
-- La petición a la URL archivada usa `verify=False` (evita errores de certificado SSL comunes con Wayback Machine en algunos entornos); las advertencias de `urllib3` quedan silenciadas.
+- La descarga verifica certificados TLS, aplica timeout y reintentos HTTP. La extracción valida el número de bancos, nombres únicos y valores positivos. Si la página archivada cambia o no responde, se produce un error explícito; no se desactiva la seguridad TLS. La ejecución contra la fuente externa queda pendiente de validar.
 - La fuente es una snapshot fija de Wikipedia (08/09/2023), así que los datos extraídos no cambian entre ejecuciones — solo las conversiones de moneda si se actualiza `exchange_rate.csv`.
 
 ## Licencia
