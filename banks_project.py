@@ -4,9 +4,19 @@ import numpy as np
 from bs4 import BeautifulSoup
 from datetime import datetime
 import sqlite3
-import urllib3
+import os
+import io
+from requests.adapters import HTTPAdapter
+from urllib3.util.retry import Retry
 
-urllib3.disable_warnings(urllib3.exceptions.InsecureRequestWarning)
+
+def fetch(url):
+    with requests.Session() as session:
+        retry = Retry(total=3, backoff_factor=1, status_forcelist=[429, 500, 502, 503, 504], allowed_methods=['GET'])
+        session.mount('https://', HTTPAdapter(max_retries=retry))
+        response = session.get(url, timeout=(10, 30))
+        response.raise_for_status()
+        return response.content
 
 URL = ('https://web.archive.org/web/20230908091635/'
        'https://en.wikipedia.org/wiki/List_of_largest_banks')
@@ -21,20 +31,22 @@ LOG_FILE = 'code_log.txt'
 
 
 def log_progress(message):
-    timestamp_format = '%Y-%h-%d-%H:%M:%S'
+    timestamp_format = '%Y-%m-%dT%H:%M:%S'
     timestamp = datetime.now().strftime(timestamp_format)
     with open(LOG_FILE, 'a') as f:
         f.write(f'{timestamp} : {message}\n')
 
 
 def extract(url, table_attribs):
-    page = requests.get(url, verify=False).text
+    page = fetch(url)
     soup = BeautifulSoup(page, 'html.parser')
 
-    df = pd.DataFrame(columns=table_attribs)
+    records = []
 
-    tables = soup.find_all('tbody')
-    rows = tables[0].find_all('tr')
+    table = next((t for t in soup.find_all('table') if 'market cap' in t.get_text(' ', strip=True).lower()[:300] and 'bank' in t.get_text(' ', strip=True).lower()[:300]), None)
+    if table is None:
+        raise ValueError('Market capitalization table not found')
+    rows = table.find_all('tr')
 
     for row in rows:
         cols = row.find_all('td')
@@ -42,17 +54,20 @@ def extract(url, table_attribs):
             name = cols[1].find_all('a')[1]['title']
             mc_text = cols[2].contents[0].strip().replace(',', '')
             mc_usd = float(mc_text[:-1] if not mc_text[-1].isdigit() else mc_text)
-            new_row = pd.DataFrame(
-                {'Name': [name], 'MC_USD_Billion': [mc_usd]}
-            )
-            df = pd.concat([df, new_row], ignore_index=True)
+            records.append({'Name': name, 'MC_USD_Billion': mc_usd})
 
-    return df.head(10)
+    df = pd.DataFrame(records, columns=table_attribs).head(10)
+    if len(df) != 10 or not df['Name'].is_unique or (df['MC_USD_Billion'] <= 0).any():
+        raise ValueError('Unexpected bank ranking data')
+    return df
 
 
 def transform(df, exchange_rate_csv):
-    exchange_rate_df = pd.read_csv(exchange_rate_csv)
+    source = io.BytesIO(fetch(exchange_rate_csv)) if str(exchange_rate_csv).startswith('https://') else exchange_rate_csv
+    exchange_rate_df = pd.read_csv(source)
     exchange_rate = exchange_rate_df.set_index('Currency').to_dict()['Rate']
+    if any(c not in exchange_rate or not np.isfinite(exchange_rate[c]) or exchange_rate[c] <= 0 for c in ('GBP','EUR','INR')):
+        raise ValueError('Missing or invalid exchange rate')
 
     df['MC_GBP_Billion'] = [np.round(x * exchange_rate['GBP'], 2)
                              for x in df['MC_USD_Billion']]
@@ -88,7 +103,7 @@ if __name__ == '__main__':
     log_progress('Data extraction complete. Initiating Transformation process')
     print(df)
 
-    df = transform(df, EXCHANGE_RATE_CSV)
+    df = transform(df, os.getenv('EXCHANGE_RATE_CSV', EXCHANGE_RATE_CSV))
     log_progress('Data transformation complete. Initiating Loading process')
     print(df)
 
